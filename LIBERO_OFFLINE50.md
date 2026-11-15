@@ -229,6 +229,15 @@ rejected; do not mix code updates into an active training/evaluation session.
 
 ## Timing estimate and validation boundary
 
+For a full-state training continuation, the lower-level `launch_production`
+entry supports `--resume-checkpoint`. Its optional
+`--allow-cache-policy-change-on-resume` permits only actor allocator retention
+and preallocation changes, recording them in the resume receipt. Batch size,
+microbatch, LR, models, teachers and the learning recipe remain strict. Use a
+new output directory and retain the source attempt; simulator instances and
+rollout RNG restart, so this is not bitwise replay. Evaluation remains a
+separate action for a training-only continuation.
+
 On our A6000 nodes, a complete200-episode/eight-GPU measurement took8.5minutes;
 completed tasks in a separate2000-episode measurement averaged8.7minutes/task.
 The older protocol suggested approximately **20–35minutes per400-episode/four-GPU

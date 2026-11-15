@@ -114,7 +114,9 @@ def inspect_resume_dcp(path: Path, expected_updates: int) -> dict:
     }
 
 
-def validate_resume_checkpoint(checkpoint: Path, cfg) -> dict:
+def validate_resume_checkpoint(
+    checkpoint: Path, cfg, *, allow_cache_policy_change: bool = False
+) -> dict:
     """Require the same learning recipe at a completed quota-rollout boundary."""
     checkpoint = checkpoint.resolve(strict=True)
     # Checkpoints from this launcher have <run>/<experiment>/checkpoints/step.
@@ -149,7 +151,10 @@ def validate_resume_checkpoint(checkpoint: Path, cfg) -> dict:
         raise ValueError(
             "Resume requires quota collection and no weights-only checkpoint"
         )
-    # Ignore only output placement. Keep all numerical/model/teacher semantics.
+    # Cache retention changes allocator behavior, not model or optimizer math.
+    # Require explicit consent and record it; all learning settings stay strict.
+    cache_policy_changes = {}
+    # Ignore output placement and explicitly allowed allocator-only settings.
     for key in (
         "actor",
         "algorithm",
@@ -165,6 +170,15 @@ def validate_resume_checkpoint(checkpoint: Path, cfg) -> dict:
         if OmegaConf.is_config(before):
             before = OmegaConf.to_container(before, resolve=True)
             after = OmegaConf.to_container(after, resolve=True)
+        if key == "actor" and allow_cache_policy_change:
+            for field in ("cuda_cache_retention_gib", "cuda_cache_preallocate_gib"):
+                old_value = before.pop(field, 0)
+                new_value = after.pop(field, 0)
+                if old_value != new_value:
+                    cache_policy_changes[field] = {
+                        "before": old_value,
+                        "after": new_value,
+                    }
         if key in {"actor", "rollout"}:
             # A historical missing flag has exactly the current boolean False
             # semantics. Normalize only this field, never True or false-like 0.
@@ -213,6 +227,7 @@ def validate_resume_checkpoint(checkpoint: Path, cfg) -> dict:
         "exact_replay": False,
         "limitations": "Fresh simulator instances and restarted rollout RNG; physics session counters restart. Allocation policy-step totals and task cursors continue.",
         "dcp": dcp,
+        "cache_policy_changes": cache_policy_changes,
     }
 
 
@@ -504,7 +519,13 @@ def build_config(args, checkpoint_paths: dict[str, Path]):
     student_input_contract(cfg.actor.model, padding_profile)
     student_input_contract(cfg.rollout.model, padding_profile)
     if resume_checkpoint is not None:
-        args.resume_summary = validate_resume_checkpoint(resume_checkpoint, cfg)
+        args.resume_summary = validate_resume_checkpoint(
+            resume_checkpoint,
+            cfg,
+            allow_cache_policy_change=getattr(
+                args, "allow_cache_policy_change_on_resume", False
+            ),
+        )
     validate_flow_refresh_cfg(cfg)
     validate_rollout_allocation_cfg(cfg)
     ClusterConfig.from_dict_cfg(cfg.cluster)
@@ -627,6 +648,11 @@ def main() -> None:
         "--resume-checkpoint",
         type=Path,
         help="Completed global_step_N directory; --updates is the total target, not additional updates",
+    )
+    parser.add_argument(
+        "--allow-cache-policy-change-on-resume",
+        action="store_true",
+        help="Allow and record allocator-cache changes only; keep learning settings strict",
     )
     parser.add_argument(
         "--student-padding-profile",

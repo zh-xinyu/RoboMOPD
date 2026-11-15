@@ -111,6 +111,41 @@ def test_resume_requires_same_microbatch_sync_mode(tmp_path, monkeypatch):
         launch.build_config(args, paths)
 
 
+def test_resume_can_explicitly_change_cache_policy_only(tmp_path, monkeypatch):
+    args, paths, source, _, _ = resume_fixture(tmp_path, monkeypatch)
+    OmegaConf.update(source, "actor.cuda_cache_retention_gib", 20.0, force_add=True)
+    OmegaConf.update(source, "actor.cuda_cache_preallocate_gib", 12.0, force_add=True)
+    OmegaConf.save(source, args.resume_checkpoint.parents[2] / "resolved_config.yaml")
+    args.actor_cache_retention_gib = 20
+    args.actor_cache_preallocate_gib = 0
+    args.allow_cache_policy_change_on_resume = True
+    cfg = launch.build_config(args, paths)
+    assert cfg.actor.cuda_cache_preallocate_gib == 0
+    assert args.resume_summary["cache_policy_changes"] == {
+        "cuda_cache_preallocate_gib": {"before": 12.0, "after": 0.0}
+    }
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("actor.global_batch_size", 128),
+        ("actor.micro_batch_size", 2),
+        ("actor.optim.lr", 1e-5),
+        ("actor.model.model_path", "/other"),
+    ],
+)
+def test_cache_policy_opt_in_still_rejects_learning_changes(
+    tmp_path, monkeypatch, key, value
+):
+    args, paths, source, _, _ = resume_fixture(tmp_path, monkeypatch)
+    args.allow_cache_policy_change_on_resume = True
+    OmegaConf.update(source, key, value, force_add=True)
+    OmegaConf.save(source, args.resume_checkpoint.parents[2] / "resolved_config.yaml")
+    with pytest.raises(ValueError, match="recipe changed at actor"):
+        launch.build_config(args, paths)
+
+
 @pytest.mark.parametrize(
     "key,value",
     [
