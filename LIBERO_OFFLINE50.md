@@ -229,6 +229,10 @@ rejected; do not mix code updates into an active training/evaluation session.
 
 ## Timing estimate and validation boundary
 
+DCP loading handles a scheduler `verbose` field that is absent in PyTorch2.7
+checkpoints but requested by PyTorch2.6. Only this deprecated logging field is
+optional; missing model, optimizer or numerical scheduler state still fails.
+
 For a full-state training continuation, the lower-level `launch_production`
 entry supports `--resume-checkpoint`. Its optional
 `--allow-cache-policy-change-on-resume` permits only actor allocator retention

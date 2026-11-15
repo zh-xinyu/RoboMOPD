@@ -16,6 +16,7 @@ from collections.abc import Iterable
 from typing import Union
 
 import torch
+from torch.distributed.checkpoint.metadata import Metadata
 from torch.distributed.checkpoint.state_dict import (
     StateDictOptions,
     get_state_dict,
@@ -50,6 +51,16 @@ class Checkpoint(Stateful):
         self.opts = opts
         self.fsdp_version = fsdp_version
         self.checkpoint_format = checkpoint_format
+        self._dcp_load_keys = None
+
+    def prepare_dcp_load(self, metadata: Metadata) -> None:
+        """Match the removed scheduler logging field across PyTorch versions.
+
+        PyTorch 2.7 removed ``verbose`` from scheduler state. An older loader
+        must not request this field when it is absent from the checkpoint.
+        All model, optimizer and numerical scheduler fields remain strict.
+        """
+        self._dcp_load_keys = set(metadata.state_dict_metadata)
 
     def _get_local_optim_state_dicts(self):
         if isinstance(self.optimizers, Optimizer):
@@ -99,6 +110,11 @@ class Checkpoint(Stateful):
                 "fsdp_version": self.fsdp_version.value,
                 "rng": get_rng_state(),
             }
+        if self._dcp_load_keys is not None:
+            for index, scheduler_state in enumerate(out["lr_schedulers"]):
+                key = f"fsdp_checkpoint.lr_schedulers.{index}.verbose"
+                if key not in self._dcp_load_keys:
+                    scheduler_state.pop("verbose", None)
         return out
 
     def load_state_dict(self, state):

@@ -345,9 +345,11 @@ class FSDPStrategyBase(ABC):
                         f"[Checkpoint] loading DCP checkpoint from {dcp_load_path}"
                     )
 
+                reader = dcp.FileSystemReader(dcp_load_path)
+                training_state.prepare_dcp_load(reader.read_metadata())
                 dcp.load(
                     {"fsdp_checkpoint": training_state},
-                    checkpoint_id=dcp_load_path,
+                    storage_reader=reader,
                 )
         except BaseException as e:
             import traceback
