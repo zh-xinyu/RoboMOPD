@@ -10,6 +10,19 @@ import math
 import torch
 
 
+def release_cuda_cache_for_transfer() -> None:
+    """Release unused cache without refilling while a peer receives weights.
+
+    Live model tensors and random-number streams remain unchanged. The actor
+    restores its configured floor after the weight-transfer handoff completes.
+    """
+    release = getattr(torch.cuda.empty_cache, "_rlinf_release_for_transfer", None)
+    if release is None:
+        torch.cuda.empty_cache()
+    else:
+        release()
+
+
 def release_cuda_cache_to_floor() -> None:
     """Release unused actor cache before a colocated rollout reloads its model.
 
@@ -83,12 +96,16 @@ def retain_cuda_cache(
             original()
         warm_cache()
 
-    def release_to_floor() -> None:
+    def release_for_transfer() -> None:
         torch.cuda.synchronize()
         original()
+
+    def release_to_floor() -> None:
+        release_for_transfer()
         warm_cache()
 
     warm_cache()
     bounded_empty_cache._rlinf_cache_retention = True
     bounded_empty_cache._rlinf_release_to_floor = release_to_floor
+    bounded_empty_cache._rlinf_release_for_transfer = release_for_transfer
     torch.cuda.empty_cache = bounded_empty_cache

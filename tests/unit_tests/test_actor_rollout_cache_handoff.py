@@ -39,7 +39,15 @@ def test_handoff_finishes_transfer_then_drops_views_and_releases(
         assert views[0]() is None
         events.append("released")
 
+    def release_for_transfer():
+        assert views[0]() is not None
+        torch.testing.assert_close(views[0](), torch.ones(3))
+        events.append("released_for_transfer")
+
     monkeypatch.setattr(cuda_cache, "release_cuda_cache_to_floor", release)
+    monkeypatch.setattr(
+        cuda_cache, "release_cuda_cache_for_transfer", release_for_transfer
+    )
     monkeypatch.setattr(torch.cuda, "memory_allocated", lambda: 0)
     monkeypatch.setattr(torch.cuda, "memory_reserved", lambda: 12 * 2**30)
     worker = SimpleNamespace(
@@ -54,5 +62,8 @@ def test_handoff_finishes_transfer_then_drops_views_and_releases(
         log_info=lambda message: None,
     )
     asyncio.run(inspect.unwrap(EmbodiedFSDPActor.sync_model_to_rollout)(worker))
-    expected = ["synchronized", "offloaded"] + (["released"] if retention else [])
+    expected = (["released_for_transfer"] if retention else []) + [
+        "synchronized",
+        "offloaded",
+    ] + (["released"] if retention else [])
     assert events == expected

@@ -133,3 +133,49 @@ def test_handoff_without_retention_uses_regular_empty_cache(monkeypatch):
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: calls.append("release"))
     release_cuda_cache_to_floor()
     assert calls == ["release"]
+
+
+def test_transfer_releases_without_refilling_but_handoff_restores_floor(monkeypatch):
+    from rlinf.utils.cuda_cache import (
+        release_cuda_cache_for_transfer,
+        release_cuda_cache_to_floor,
+    )
+
+    gib = 1024**3
+    memory = {"reserved": 0, "allocated": 0}
+
+    class Block:
+        def __init__(self, size):
+            self.size = size
+            memory["allocated"] += size
+            memory["reserved"] = max(memory.values())
+
+        def __del__(self):
+            memory["allocated"] -= self.size
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda: memory["reserved"])
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda: (48 * gib, 48 * gib))
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
+    monkeypatch.setattr(
+        torch.cuda, "empty_cache", lambda: memory.update(reserved=memory["allocated"])
+    )
+    monkeypatch.setattr(torch, "empty", lambda size, **kwargs: Block(size))
+    rng = torch.get_rng_state().clone()
+    retain_cuda_cache(2, preallocate_gib=1)
+    live = Block(gib // 4)
+    release_cuda_cache_for_transfer()
+    assert memory == {"reserved": gib // 4, "allocated": gib // 4}
+    assert live.size == gib // 4
+    release_cuda_cache_to_floor()
+    assert memory == {"reserved": gib, "allocated": gib // 4}
+    assert torch.equal(rng, torch.get_rng_state())
+
+
+def test_transfer_without_retention_uses_regular_empty_cache(monkeypatch):
+    from rlinf.utils.cuda_cache import release_cuda_cache_for_transfer
+
+    events = []
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: events.append("released"))
+    release_cuda_cache_for_transfer()
+    assert events == ["released"]

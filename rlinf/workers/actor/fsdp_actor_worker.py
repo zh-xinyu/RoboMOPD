@@ -1211,6 +1211,19 @@ class EmbodiedFSDPActor(FSDPModelManager, Worker):
 
         state_dict = self.get_rollout_state_dict()
 
+        if self.cfg.actor.get("cuda_cache_retention_gib", 0):
+            from rlinf.utils.cuda_cache import release_cuda_cache_for_transfer
+
+            # Rollout receives into separate CUDA buffers while the actor's
+            # state-dict views are still live. Leave unused cache available to
+            # that peer; the existing post-handoff path restores our floor.
+            release_cuda_cache_for_transfer()
+            self.log_info(
+                "CUDA cache before rollout transfer: "
+                f"allocated={torch.cuda.memory_allocated() / 2**30:.2f} GiB, "
+                f"reserved={torch.cuda.memory_reserved() / 2**30:.2f} GiB."
+            )
+
         async def send_func(data):
             if not self._is_weight_sender:
                 return

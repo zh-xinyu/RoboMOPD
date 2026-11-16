@@ -229,6 +229,11 @@ rejected; do not mix code updates into an active training/evaluation session.
 
 ## Timing estimate and validation boundary
 
+With actor cache retention enabled, unused actor cache is released before
+rollout weight-transfer buffers are allocated, then the configured floor is
+restored after handoff. This leaves live weights and RNG unchanged and avoids
+reserving the receiver's temporary buffer space in the sender's cache.
+
 DCP loading handles a scheduler `verbose` field that is absent in PyTorch2.7
 checkpoints but requested by PyTorch2.6. Only this deprecated logging field is
 optional; missing model, optimizer or numerical scheduler state still fails.
