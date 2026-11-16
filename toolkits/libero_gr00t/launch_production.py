@@ -7,11 +7,14 @@ launcher never joins an existing Ray cluster or invokes global Ray cleanup.
 """
 
 import argparse
+import errno
+import fcntl
 import hashlib
 import io
 import json
 import math
 import os
+import random
 import signal
 import socket
 import subprocess
@@ -62,17 +65,76 @@ PORT_NAMES = (
 
 
 def choose_ports() -> dict[str, int]:
-    """Choose distinct available local ports; a bind race fails rather than attaches."""
-    sockets = []
-    try:
-        for _ in PORT_NAMES:
-            sock = socket.socket()
-            sockets.append(sock)
-            sock.bind(("127.0.0.1", 0))
-        return dict(zip(PORT_NAMES, [s.getsockname()[1] for s in sockets], strict=True))
-    finally:
-        for sock in sockets:
-            sock.close()
+    """Lease non-ephemeral service ports across this user's live launchers.
+
+    Probing port0 returns an ephemeral port which a new outgoing connection or
+    Ray worker can claim before Raylet binds. Service ports must also be tested
+    on wildcard addresses because Raylet binds0.0.0.0, not only loopback.
+    """
+    lower, upper = map(
+        int, Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split()
+    )
+    directory = Path(tempfile.gettempdir()) / f"opd-ray-ports-{os.getuid()}"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    if directory.is_symlink() or directory.stat().st_uid != os.getuid():
+        raise RuntimeError("Ray port lease directory must belong to this user")
+
+    def process_identity(pid: int) -> str | None:
+        try:
+            # /proc comm can contain spaces and parentheses.
+            return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[19]
+        except (FileNotFoundError, ProcessLookupError):
+            return None
+
+    with (directory / "leases.json").open("a+") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        stream.seek(0)
+        text = stream.read()
+        leases = json.loads(text) if text else []
+        leases = [
+            lease
+            for lease in leases
+            if process_identity(lease["pid"]) == lease["start_time"]
+        ]
+        reserved = {port for lease in leases for port in lease["ports"]}
+        candidates = [
+            port
+            for port in range(10000, 65536)
+            if not lower <= port <= upper and port not in reserved
+        ]
+        random.SystemRandom().shuffle(candidates)
+        sockets = []
+        try:
+            for port in candidates:
+                sock = socket.socket()
+                try:
+                    sock.bind(("0.0.0.0", port))
+                except OSError as exc:
+                    sock.close()
+                    if exc.errno in (errno.EADDRINUSE, errno.EACCES):
+                        continue
+                    raise
+                sockets.append(sock)
+                if len(sockets) == len(PORT_NAMES):
+                    break
+            if len(sockets) != len(PORT_NAMES):
+                raise RuntimeError("Not enough available non-ephemeral Ray ports")
+            ports = [sock.getsockname()[1] for sock in sockets]
+            leases.append(
+                {
+                    "pid": os.getpid(),
+                    "start_time": process_identity(os.getpid()),
+                    "ports": ports,
+                }
+            )
+            stream.seek(0)
+            stream.truncate()
+            json.dump(leases, stream)
+            stream.flush()
+            return dict(zip(PORT_NAMES, ports, strict=True))
+        finally:
+            for sock in sockets:
+                sock.close()
 
 
 def inspect_resume_dcp(path: Path, expected_updates: int) -> dict:

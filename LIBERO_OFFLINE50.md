@@ -262,3 +262,12 @@ This update preserves policy numerics and dependencies. Release validation cover
 CPU tests and actual plan generation; the new cloud six-run queue still needs its
 first real invocation. Existing rollout/evaluation GPU evidence comes from the
 same underlying implementation, not a claim that all six new runs completed.
+
+Private Ray service ports are selected outside the node's Linux ephemeral port
+range and leased across live launchers for the same user. This prevents outgoing
+connections or other private Ray startups from claiming a probed service port
+before Raylet binds it. Probes use wildcard addresses, matching Raylet's listener.
+Leases live under `/tmp/opd-ray-ports-<uid>/` and are reclaimed after their launching
+process exits; PID start times protect against PID reuse. This changes startup
+coordination only, without changing policy inputs, episode RNG or evaluation
+source identities. Completed task results remain reusable after a startup retry.
