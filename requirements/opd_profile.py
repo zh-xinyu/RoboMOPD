@@ -29,7 +29,7 @@ import sysconfig
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-PROFILE = REPO / "requirements/profiles/gr00t-n15-robocasa365-20261019"
+PROFILE = REPO / "requirements/profiles/gr00t-n15-libero-20261105-r2"
 
 
 def run(command: list[str], **kwargs) -> subprocess.CompletedProcess:

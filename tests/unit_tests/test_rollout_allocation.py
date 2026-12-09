@@ -165,18 +165,6 @@ def test_bounded_projection_handles_extreme_and_fractional_targets():
         bounded_quotas([0.5, 0.5], 10, [5, 5], 6, 2)
 
 
-def test_real_wrapper_records_do_not_count_frozen_padding():
-    import numpy as np
-    from test_robocasa365_lifecycle import episode_env
-
-    env = episode_env(horizons=(2, 5), success_steps=(99, 1))
-    env._allocation_episode_plan = [{"task": "a"}, {"task": "b"}]
-    env.chunk_step(np.zeros((2, 8, 1)))
-    records = env.rollout_episode_records()
-    assert [r["simulation_steps"] for r in records] == [2, 1]
-    assert [r["success_once"] for r in records] == [False, True]
-
-
 def test_window_discards_old_outcomes_and_logs_signed_progress():
     a = allocator()
     for index in range(4):

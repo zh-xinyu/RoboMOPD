@@ -33,6 +33,7 @@ from rlinf.utils.physics_step_counts import (
     physics_session_metrics,
     sum_physics_step_counts,
 )
+from rlinf.utils.rolling_checkpoint import publish_rolling_checkpoint
 from rlinf.utils.rollout_allocation import RolloutAllocator, load_teacher_reference
 from rlinf.utils.runner_utils import check_progress
 from rlinf.utils.timers import Timer
@@ -201,7 +202,9 @@ class EmbodiedRunner:
                     "Rollout allocation needs homogeneous workers/task catalogs."
                 )
             reference = None
-            if allocation.get("mode", "adaptive") == "adaptive":
+            if allocation.get("mode", "adaptive") == "adaptive" and allocation.get(
+                "teacher_reference_file"
+            ):
                 reference = load_teacher_reference(
                     allocation.teacher_reference_file, self.cfg, first["tasks"]
                 )
@@ -258,10 +261,20 @@ class EmbodiedRunner:
                     "Inconsistent runner/allocation checkpoint or changed R."
                 )
             resume_mode = self.cfg.runner.get("resume_mode", "adaptive_round_boundary")
+            weights_only_recovery = resume_mode == "weights_only_round_boundary"
+            if weights_only_recovery:
+                from rlinf.utils.weights_only_recovery import (
+                    validate_weights_only_initialization,
+                )
+
+                validate_weights_only_initialization(
+                    resume_dir, self.cfg.actor.model.model_path, state
+                )
             self.rollout_allocator.load_state_dict(
                 allocation_state, allocation_probe=resume_mode == "allocation_probe"
             )
-            self.actor.load_checkpoint(actor_checkpoint_path).wait()
+            if not weights_only_recovery:
+                self.actor.load_checkpoint(actor_checkpoint_path).wait()
             actor_states = self.actor.restore_opd_update_counters(step).wait()
             self.global_step = step
             self.cumulative_env_steps = state["env_steps"]
@@ -280,7 +293,12 @@ class EmbodiedRunner:
                             self.cfg.runner.get("recovery_interactions", {})
                         ),
                         "exact_replay": False,
-                        "note": "Restores optimizer, scheduler, allocation history and task cursors; rollout proposal RNG restarts.",
+                        "optimizer_moments_restored": not weights_only_recovery,
+                        "note": (
+                            "Weights loaded at model construction; Adam moments and RNG reset; constant LR and update counters advanced without repeating warmup; allocation history and task cursors restored."
+                            if weights_only_recovery
+                            else "Restores optimizer, scheduler, allocation history and task cursors; rollout proposal RNG restarts."
+                        ),
                     },
                     stream,
                     indent=2,
@@ -422,6 +440,10 @@ class EmbodiedRunner:
             1.0,
             run_time_exceeded=False,
         )
+
+        save_steps = self.cfg.runner.get("save_steps", None)
+        if save_steps is not None:
+            save_model = self.global_step in save_steps
 
         eval_metrics = {}
         if run_val:
@@ -777,6 +799,15 @@ class EmbodiedRunner:
                 if inner == repeats:
                     row.update(self._last_allocation_metrics)
             if inner == 1:
+                if getattr(self, "rollout_allocator", None) is not None:
+                    allocator = self.rollout_allocator
+                    if allocator.demand_signal == "normalized_mse":
+                        allocator.observe_losses(
+                            {
+                                s: row[f"train/actor/velocity_mse/{s}"]
+                                for s in allocator.suites
+                            }
+                        )
                 if "train/actor/macro_velocity_mse" in row:
                     row["train/new_rollout_macro_velocity_mse"] = row[
                         "train/actor/macro_velocity_mse"
@@ -807,6 +838,7 @@ class EmbodiedRunner:
         quotas = dict(zip(allocator.suites, allocator.quotas))
         if sync_queries:
             return {"suite_query_weights": quotas}
+
         from rlinf.algorithms.suite_distillation import normalized_suite_loss_weights
 
         weights = normalized_suite_loss_weights(quotas, allocator.suites)
@@ -819,6 +851,9 @@ class EmbodiedRunner:
             getattr(self, "cfg", {}).get("runner", {}).get("recovery_interactions", {})
         )
         return {
+            "interaction/recovery_cost_complete": int(
+                recovery.get("cost_complete", True)
+            ),
             "interaction/recovery_simulation_steps": recovery.get(
                 "simulation_steps", 0
             ),
@@ -878,7 +913,14 @@ class EmbodiedRunner:
         metrics["allocation/success_once_suite_macro"] = sum(
             metrics[f"allocation/success_once/{suite}"] for suite in state["quotas"]
         ) / len(state["quotas"])
-        for name in ("gap", "success", "probabilities", "signed_progress"):
+        for name in (
+            "gap",
+            "success",
+            "probabilities",
+            "signed_progress",
+            "residual_reference",
+            "residual_smoothed",
+        ):
             for suite, value in state["diagnostics"].get(name, {}).items():
                 metrics[f"allocation/{name}/{suite}"] = value
         # Emit only after the inner updates, keeping W&B steps monotonic.
@@ -972,7 +1014,20 @@ class EmbodiedRunner:
         )
         actor_save_path = os.path.join(base_output_dir, "actor")
         os.makedirs(actor_save_path, exist_ok=True)
-        self.actor.save_checkpoint(actor_save_path, self.global_step).wait()
+        rolling_recovery = self.cfg.runner.get("rolling_full_checkpoint", False)
+        if rolling_recovery and not self.optimizer_update_steps:
+            raise ValueError("Rolling recovery requires optimizer-update checkpoints.")
+        weights_only = (
+            self.cfg.runner.get("intermediate_weights_only", False)
+            and self.global_step < self.max_steps
+            and not rolling_recovery
+        )
+        if weights_only:
+            self.actor.save_checkpoint(
+                actor_save_path, self.global_step, weights_only=True
+            ).wait()
+        else:
+            self.actor.save_checkpoint(actor_save_path, self.global_step).wait()
         if self.optimizer_update_steps:
             with open(
                 os.path.join(base_output_dir, "runner_state.json"), "w"
@@ -983,6 +1038,8 @@ class EmbodiedRunner:
                         "optimizer_updates": self.global_step,
                         "rollout_count": self.global_step // self.updates_per_rollout,
                         "env_steps": self.cumulative_env_steps,
+                        "weights_only": weights_only,
+                        "rolling_recovery_managed": rolling_recovery,
                     },
                     stream,
                     indent=2,
@@ -993,6 +1050,11 @@ class EmbodiedRunner:
                 os.path.join(base_output_dir, "rollout_allocation_state.json"), "w"
             ) as stream:
                 json.dump(self.rollout_allocator.state_dict(), stream, indent=2)
+        if rolling_recovery:
+            publish_rolling_checkpoint(
+                base_output_dir,
+                require_allocation=getattr(self, "rollout_allocator", None) is not None,
+            )
 
     def set_max_steps(self):
         self.num_steps_per_epoch = 1

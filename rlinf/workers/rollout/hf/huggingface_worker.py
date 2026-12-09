@@ -137,6 +137,26 @@ class MultiStepRolloutWorker(Worker):
                 "rollout_results": [],
             }
         self.rollout_queue_size = self.cfg.rollout.get("rollout_queue_size", 0)
+        self.rollout_rng_seed = None
+        self._seed_rollout_rng(before_model_init=True)
+
+    def _seed_rollout_rng(self, *, before_model_init: bool) -> None:
+        """Seed one rank-local stream at the configured stage of worker setup."""
+        if before_model_init != self.cfg.rollout.get("seed_before_model_init", False):
+            return
+        base_seed = self.cfg.rollout.get("seed", None)
+        if base_seed is None:
+            return
+        if isinstance(base_seed, bool) or not isinstance(base_seed, int):
+            raise ValueError("rollout.seed must be an integer or null")
+        effective_seed = base_seed + self._rank
+        if base_seed < 0 or not 0 <= effective_seed < 2**64:
+            raise ValueError("rollout.seed + rollout rank must be in [0, 2**64)")
+        self.rollout_rng_seed = seed_everything(effective_seed)
+        self.log_info(
+            f"Rollout RNG initialized: base_seed={base_seed}, "
+            f"rank={self._rank}, effective_seed={self.rollout_rng_seed}"
+        )
 
     def init_worker(self):
         rollout_model_config = copy.deepcopy(self.model_cfg)
@@ -209,21 +229,7 @@ class MultiStepRolloutWorker(Worker):
         self.setup_sample_params()
         if self.enable_offload:
             self.offload_model()
-        self._seed_rollout_rng()
-
-    def _seed_rollout_rng(self) -> None:
-        """Initialize opt-in rank-local policy noise after model setup/warmup.
-
-        Environment and actor seeds live in different processes. Without this
-        explicit setting they do not determine rollout flow noise. Existing
-        recipes without rollout.seed retain their previous behavior.
-        """
-        seed = self.cfg.rollout.get("seed", None)
-        if seed is not None:
-            if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
-                raise ValueError("rollout.seed must be a nonnegative integer")
-            actual = seed_everything(seed + self._rank)
-            self.log_info(f"Initialized rollout RNG with rank-local seed {actual}.")
+        self._seed_rollout_rng(before_model_init=False)
 
     def setup_sample_params(self):
         # sampling parameters for rollout

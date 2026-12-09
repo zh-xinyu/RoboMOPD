@@ -1180,11 +1180,15 @@ class EmbodiedFSDPActor(FSDPModelManager, Worker):
             from rlinf.utils.cuda_cache import retain_cuda_cache
 
             preallocate = float(self.cfg.actor.get("cuda_cache_preallocate_gib", 0))
-            retain_cuda_cache(retention, preallocate_gib=preallocate)
+            free, total = torch.cuda.mem_get_info()
             self.log_info(
-                f"Retain actor CUDA cache up to {retention} GiB; "
-                f"preallocate {preallocate} GiB of reusable cache."
+                f"Actor cache preallocation check: device={torch.cuda.current_device()}, "
+                f"free_gib={free / 1024**3:.3f}, total_gib={total / 1024**3:.3f}, "
+                f"reserved_gib={torch.cuda.memory_reserved() / 1024**3:.3f}, "
+                f"allocated_gib={torch.cuda.memory_allocated() / 1024**3:.3f}."
             )
+            retain_cuda_cache(retention, preallocate_gib=preallocate)
+            self.log_info(f"Retain actor CUDA cache up to {retention} GiB.")
 
     def model_provider_func(self) -> nn.Module:
         model = get_model(self.cfg.actor.model)
@@ -1194,6 +1198,27 @@ class EmbodiedFSDPActor(FSDPModelManager, Worker):
         if self.cfg.runner.get("ckpt_path", None):
             model_dict = torch.load(self.cfg.runner.ckpt_path)
             model.load_state_dict(model_dict)
+
+        if self.cfg.actor.get("cast_trainable_params_to_fp32", False):
+            # Apply only to the actor, before FSDP wrapping and optimizer creation.
+            # Model factories are also used by rollout and frozen teachers, whose
+            # inference dtypes must remain independent of actor master weights.
+            cast_numel = 0
+            with torch.no_grad():
+                for parameter in model.parameters():
+                    if (
+                        parameter.requires_grad
+                        and parameter.is_floating_point()
+                        and parameter.dtype != torch.float32
+                    ):
+                        parameter.data = parameter.data.to(dtype=torch.float32)
+                        if parameter.grad is not None:
+                            parameter.grad = parameter.grad.to(dtype=torch.float32)
+                        cast_numel += parameter.numel()
+            self.log_info(
+                f"Cast {cast_numel:,} actor trainable parameters to FP32 masters; "
+                "frozen parameters and buffers retain their original dtypes."
+            )
 
         return model
 
@@ -1654,6 +1679,9 @@ class EmbodiedFSDPActor(FSDPModelManager, Worker):
         Without it the share is set by episode length: RoboCasa's composite horizons are
         ~3x the atomic ones, so the atomic teacher would carry ~1/8 of the weight rather
         than 1/3.
+
+        Optional ``suite_query_weights`` replaces equal quotas with explicit
+        proportions while retaining the same total batch and per-rank coverage.
 
         Drawn without replacement where a suite's pool covers its quota, and with
         replacement only for the shortfall. A shortfall on the short-horizon suite is the
@@ -3058,13 +3086,32 @@ class EmbodiedFSDPActor(FSDPModelManager, Worker):
         append_to_dict(metrics, metrics_data)
 
     def restore_opd_update_counters(self, expected_updates: int) -> dict:
-        """Reconcile actor counters with a loaded adaptive-round DCP checkpoint."""
+        """Reconcile actor counters with an explicitly selected recovery mode."""
         if self.cfg.runner.get("resume_mode") not in {
             "adaptive_round_boundary",
             "allocation_probe",
+            "weights_only_round_boundary",
         }:
             raise ValueError("Explicit round-boundary resume mode required.")
-        if self.lr_scheduler.last_epoch != expected_updates or not self.optimizer.state:
+        weights_only = (
+            self.cfg.runner.get("resume_mode") == "weights_only_round_boundary"
+        )
+        if weights_only:
+            from rlinf.utils.weights_only_recovery import (
+                restore_fresh_optimizer_schedule,
+            )
+
+            if self.cfg.actor.optim.get("lr_scheduler", "constant") != "constant":
+                raise ValueError("Weights-only recovery requires constant LR.")
+            restore_fresh_optimizer_schedule(
+                self.optimizer,
+                self.lr_scheduler,
+                expected_updates,
+                int(self.cfg.actor.optim.lr_warmup_steps),
+            )
+        elif (
+            self.lr_scheduler.last_epoch != expected_updates or not self.optimizer.state
+        ):
             raise ValueError(
                 "Checkpoint optimizer/scheduler state is missing or mismatched."
             )
@@ -3078,6 +3125,7 @@ class EmbodiedFSDPActor(FSDPModelManager, Worker):
             "sample_draw_count": self._sample_draw_count,
             "lr": self.optimizer.param_groups[0]["lr"],
             "optimizer_state_entries": len(self.optimizer.state),
+            "optimizer_moments_restored": not weights_only,
         }
         self.log_info(f"Restored OPD training state: {result}")
         if self.enable_offload:

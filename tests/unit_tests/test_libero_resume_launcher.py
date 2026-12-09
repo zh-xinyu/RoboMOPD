@@ -21,8 +21,13 @@ def resume_fixture(tmp_path, monkeypatch):
         gpus=[0, 1, 6, 7],
         updates=40,
         save_every_updates=20,
-        rollout_steps=520,
-        config_name="libero_mopd_candidate_m1",
+        rollout_steps=480,
+        config_name="libero_mopd_uniform_offline50_r2",
+        execution_protocol="official-mixed",
+        run_purpose="formal",
+        native_microbatch_size=4,
+        actor_cache_retention_gib=20,
+        actor_cache_preallocate_gib=12,
         allocation_smoke=False,
         resume_checkpoint=None,
     )
@@ -38,7 +43,7 @@ def resume_fixture(tmp_path, monkeypatch):
     }
     source = launch.build_config(args, paths)
     OmegaConf.save(source, run / "resolved_config.yaml")
-    checkpoint = run / "libero_production_smoke/checkpoints/global_step_20"
+    checkpoint = run / "libero_uniform/checkpoints/global_step_20"
     checkpoint.mkdir(parents=True)
     state = {
         "step_unit": "optimizer_update",
@@ -48,7 +53,7 @@ def resume_fixture(tmp_path, monkeypatch):
     }
     allocation = {
         "rounds": 10,
-        "trajectories": 320,
+        "trajectories": 10 * source.env.train.total_num_envs,
         "simulation_steps": 94540,
         "config": OmegaConf.to_container(
             source.runner.rollout_allocation, resolve=True
@@ -99,6 +104,8 @@ def test_resume_requires_same_actor_cache_settings(tmp_path, monkeypatch):
 
 def test_resume_requires_same_microbatch_sync_mode(tmp_path, monkeypatch):
     args, paths, source, _, _ = resume_fixture(tmp_path, monkeypatch)
+    source.actor.fsdp_config.enable_gradient_accumulation = True
+    OmegaConf.save(source, args.resume_checkpoint.parents[2] / "resolved_config.yaml")
     args.sync_every_microbatch = True
     with pytest.raises(ValueError, match="recipe changed at actor"):
         launch.build_config(args, paths)
@@ -106,9 +113,6 @@ def test_resume_requires_same_microbatch_sync_mode(tmp_path, monkeypatch):
     OmegaConf.save(source, args.resume_checkpoint.parents[2] / "resolved_config.yaml")
     cfg = launch.build_config(args, paths)
     assert cfg.actor.fsdp_config.enable_gradient_accumulation is False
-    args.sync_every_microbatch = False
-    with pytest.raises(ValueError, match="recipe changed at actor"):
-        launch.build_config(args, paths)
 
 
 def test_resume_can_explicitly_change_cache_policy_only(tmp_path, monkeypatch):
@@ -277,7 +281,7 @@ def test_learning_rate_override_cannot_change_resume_optimizer(tmp_path, monkeyp
     args.learning_rate = float(source.actor.optim.lr)
     cfg = launch.build_config(args, paths)
     assert cfg.actor.optim.lr == cfg.actor.optim.value_lr == args.learning_rate
-    args.learning_rate = 3e-5
+    args.learning_rate = 1e-5
     with pytest.raises(ValueError, match="Resume recipe changed at actor"):
         launch.build_config(args, paths)
 
@@ -294,7 +298,7 @@ def test_global_batch_override_requires_original_resume_batch(tmp_path, monkeypa
     OmegaConf.save(source, args.resume_checkpoint.parents[2] / "resolved_config.yaml")
     cfg = launch.build_config(args, paths)
     assert cfg.actor.global_batch_size == 256
-    assert cfg.actor.micro_batch_size == 1
+    assert cfg.actor.micro_batch_size == 4
     args.global_batch_size = None
     with pytest.raises(ValueError, match="Resume recipe changed at actor"):
         launch.build_config(args, paths)

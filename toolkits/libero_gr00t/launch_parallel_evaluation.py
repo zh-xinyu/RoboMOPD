@@ -42,7 +42,7 @@ from toolkits.libero_gr00t.parallel_evaluation import (
     validate_selection,
     write_json,
 )
-from toolkits.robocasa_mopd.owned_ray import OWNER_KEY, check_gpus, stop_owned
+from toolkits.owned_ray import OWNER_KEY, check_gpus, stop_owned
 
 
 def task_config(

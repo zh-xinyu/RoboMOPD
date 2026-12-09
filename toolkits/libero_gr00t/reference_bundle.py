@@ -16,7 +16,8 @@ from omegaconf import OmegaConf
 
 from rlinf.utils.rollout_allocation import load_teacher_reference, training_signature
 from toolkits.libero_gr00t import launch_production as production
-from toolkits.libero_gr00t.run_uniform import machine_config
+from toolkits.libero_gr00t.machine import machine_config
+from toolkits.libero_gr00t.offline50_recipe import ROUNDS, config_name
 from toolkits.libero_gr00t.teacher_reference import checkpoint_identity, digest
 
 SUITES = ("libero_spatial", "libero_object", "libero_goal", "libero_10")
@@ -110,11 +111,11 @@ def export_bundle(
     return result
 
 
-def bind_config(machine: Path, repeats: int, output: Path):
+def bind_config(machine: Path, repeats: int, output: Path, student: Path | None = None):
     """Compose the actual Adaptive protocol before relocating calibration."""
     settings = machine_config(machine)
     paths = {
-        "student": Path(settings["student"]),
+        "student": student or Path(settings["student"]),
         "libero_spatial": Path(settings["spatial_teacher"]),
         **{
             suite: Path(settings["models"]) / folder
@@ -130,8 +131,8 @@ def bind_config(machine: Path, repeats: int, output: Path):
         output=output.parent,
         gpus=settings["gpus"],
         seed=0,
-        config_name=f"libero_mopd_adaptive_release_r{repeats}",
-        updates=100 * repeats,
+        config_name=config_name("adaptive", repeats, rho=1.0),
+        updates=ROUNDS * repeats,
         save_every_updates=10 * repeats,
         rollout_steps=480,
         execution_protocol="official-mixed",
@@ -211,6 +212,7 @@ def main() -> None:
     bind = commands.add_parser("bind")
     bind.add_argument("--bundle", type=Path, required=True)
     bind.add_argument("--machine", type=Path, required=True)
+    bind.add_argument("--student", type=Path)
     bind.add_argument("--r", type=int, choices=(1, 2, 4), required=True)
     bind.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -218,7 +220,9 @@ def main() -> None:
         export_bundle(args.config, args.reference, args.output, args.minimum_episodes)
     else:
         bind_bundle(
-            args.bundle, bind_config(args.machine, args.r, args.output), args.output
+            args.bundle,
+            bind_config(args.machine, args.r, args.output, args.student),
+            args.output,
         )
 
 

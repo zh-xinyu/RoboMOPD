@@ -1,6 +1,6 @@
 # Copyright 2026 The RLinf Authors.
 # SPDX-License-Identifier: Apache-2.0
-"""Run the six 80-round Offline50 controls, then automatically evaluate/export."""
+"""Run the 80-round LIBERO paper experiments, then automatically evaluate/export."""
 
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ from pathlib import Path
 from toolkits.libero_gr00t.collect_results import record_evaluation
 from toolkits.libero_gr00t.offline50_recipe import (
     ADAPTIVE_INTERVAL,
+    ADAPTIVE_REUSE,
+    UNIFORM_REUSE,
     CURVE_EPISODES,
     CURVE_ROUNDS,
     RHO_VALUES,
@@ -23,7 +25,7 @@ from toolkits.libero_gr00t.offline50_recipe import (
     config_name,
     rho_tag,
 )
-from toolkits.libero_gr00t.run_uniform import (
+from toolkits.libero_gr00t.machine import (
     REPO,
     check_csv_directory,
     machine_config,
@@ -44,7 +46,8 @@ def effective_settings(args: argparse.Namespace) -> dict:
     if getattr(args, "student", None) is not None:
         settings["student"] = str(args.student.absolute())
     settings["results"] = str(Path(settings["results"]) / "offline50_80r")
-    settings["csv_dir"] = str(Path(settings["csv_dir"]) / "offline50_80r")
+    evaluation_campaign = "offline50_80r_r4" if args.r == 4 else "offline50_80r"
+    settings["csv_dir"] = str(Path(settings["csv_dir"]) / evaluation_campaign)
     return settings
 
 
@@ -84,7 +87,7 @@ def verify_initializer(student: Path) -> str:
 
 
 def label(args: argparse.Namespace) -> str:
-    """Separate all six variants from old SFT100 and historical runs."""
+    """Name each paper experiment by its method, reuse factor and seed."""
     method = args.method.capitalize()
     if getattr(args, "rho", None) is not None:
         method += f"-Rho{rho_tag(args.rho)}"
@@ -383,20 +386,13 @@ def main(argv: list[str] | None = None) -> None:
         help="Offline50 HF directory; overrides the path in memory, leaving the machine JSON unchanged",
     )
     parser.add_argument("--method", choices=("uniform", "adaptive"), default="uniform")
-    parser.add_argument("--r", type=int, choices=(1, 2), required=True)
-    parser.add_argument("--seed", type=int, choices=(0, 1, 2), default=0)
-    selector = parser.add_mutually_exclusive_group()
-    selector.add_argument(
+    parser.add_argument("--r", type=int, choices=ADAPTIVE_REUSE, required=True)
+    parser.add_argument("--seed", type=int, choices=(0, 1), default=0)
+    parser.add_argument(
         "--rho",
         type=float,
         choices=RHO_VALUES,
-        help="Required for new Adaptive runs; interval is fixed to five physical rounds",
-    )
-    selector.add_argument(
-        "--interval",
-        type=int,
-        choices=(5, 10),
-        help="Historical I5/I10 evaluation recovery only; use --rho for new training",
+        help="Adaptive allocation strength (default: 1)",
     )
     parser.add_argument(
         "--output",
@@ -429,17 +425,14 @@ def main(argv: list[str] | None = None) -> None:
         help="Train80 rounds, then automatically evaluate; default is plan-only",
     )
     args = parser.parse_args(argv)
-    if args.method == "uniform" and (args.rho is not None or args.interval is not None):
-        parser.error("Uniform must omit --rho and --interval")
+    args.interval = None
+    if args.method == "uniform" and (
+        args.rho is not None or args.r not in UNIFORM_REUSE
+    ):
+        parser.error("Uniform uses R1 or R2 and omits --rho")
     if args.method == "adaptive":
-        if args.rho is not None:
-            args.interval = ADAPTIVE_INTERVAL
-        elif args.interval is None:
-            parser.error("New Adaptive runs require --rho 0.5 or 1")
-        elif not (args.evaluate_all or args.eval_round is not None or args.verify_only):
-            parser.error(
-                "--interval is historical recovery only; new training requires --rho"
-            )
+        args.rho = 1.0
+        args.interval = ADAPTIVE_INTERVAL
     if args.episodes_per_task is not None and args.eval_round is None:
         parser.error("--episodes-per-task requires --eval-round")
     if args.eval_round is not None and (

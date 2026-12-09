@@ -35,7 +35,7 @@ from toolkits.libero_gr00t.padding_profile import (
     apply_student_padding_profile,
     student_input_contract,
 )
-from toolkits.robocasa_mopd.owned_ray import OWNER_KEY, check_gpus, stop_owned
+from toolkits.owned_ray import OWNER_KEY, check_gpus, stop_owned
 
 REPO = Path(__file__).resolve().parents[2]
 CONFIG_NAME = "libero_four_suite_mopd_refresh_r2_gr00t_pilot"
@@ -689,16 +689,8 @@ def main() -> None:
     parser.add_argument("--gpus", nargs=4, type=int, required=True)
     parser.add_argument(
         "--config-name",
-        choices=[CONFIG_NAME]
-        + [f"libero_mopd_candidate_m{i}" for i in range(4)]
-        + [f"libero_mopd_mixed_k_m{i}" for i in range(4)]
-        + [f"libero_mopd_formal_m{i}" for i in range(4)]
-        + [f"libero_mopd_formal_t64_m{i}" for i in range(4)]
-        + [f"libero_mopd_adaptive_query_m{i}" for i in range(4)]
-        + [f"libero_mopd_uniform_r{r}" for r in (1, 2, 4)]
-        + [f"libero_mopd_adaptive_release_r{r}" for r in (1, 2, 4)]
-        + list(OFFLINE50_CONFIGS),
-        default=CONFIG_NAME,
+        choices=OFFLINE50_CONFIGS,
+        required=True,
     )
     parser.add_argument("--run-purpose", choices=["pilot", "formal"], default="pilot")
     parser.add_argument(

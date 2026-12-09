@@ -46,5 +46,5 @@
     "rlinf.envs.libero.libero_env",
     "rlinf.models.embodiment.gr00t.gr00t_n1d5.gr00t_action_model"
   ],
-  "setup_doc": "LIBERO_ENVIRONMENT.md"
+  "setup_doc": "docs/reproduction/libero.md"
 }

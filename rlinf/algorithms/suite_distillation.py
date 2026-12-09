@@ -179,7 +179,9 @@ def finalize_suite_statistics(
             result[f"actor/velocity_mse/{name}"] = error_sum / count
             if weighted:
                 result[f"actor/analytic_kl/{name}"] = weighted_sum / count
-    if names and all(f"actor/velocity_mse/{name}" in result for name in names):
+    # A macro metric stays task-equal when query proportions change. Do not
+    # report a partial macro average when any suite has no valid observations.
+    if all(f"actor/velocity_mse/{name}" in result for name in names) and names:
         result["actor/macro_velocity_mse"] = sum(
             result[f"actor/velocity_mse/{name}"] for name in names
         ) / len(names)

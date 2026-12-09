@@ -848,8 +848,8 @@ def validate_rollout_allocation_cfg(cfg: DictConfig) -> None:
         }
     selected_suites = list(cfg.env.train.get("task_suite_names", []))
     conditions = {
-        "RoboCasa365 or standard multi-suite LIBERO": cfg.env.train.env_type
-        == "robocasa365"
+        "quota-capable environment": cfg.env.train.env_type
+        in {"robocasa365", "robotwin"}
         or (
             libero
             and bool(selected_suites)
@@ -881,7 +881,11 @@ def validate_rollout_allocation_cfg(cfg: DictConfig) -> None:
     mode = allocation.get("mode", "adaptive")
     if mode not in {"uniform", "static", "adaptive"}:
         raise ValueError("Unknown rollout allocation mode.")
-    if mode == "adaptive" and not allocation.get("teacher_reference_file"):
+    if (
+        mode == "adaptive"
+        and allocation.get("demand_signal", "sr_gap") == "sr_gap"
+        and not allocation.get("teacher_reference_file")
+    ):
         raise ValueError(
             "Adaptive allocation requires a calibrated teacher_reference_file."
         )
@@ -984,11 +988,31 @@ def validate_suite_distillation_cfg(cfg: DictConfig) -> None:
 
 
 def validate_flow_refresh_cfg(cfg: DictConfig) -> None:
-    """Reject unsupported combinations for the initial GR00T ODE refresh path."""
+    """Reject unsupported combinations for GR00T/OpenPI ODE refresh."""
+    full_horizon = cfg.actor.model.get("openpi", {}).get("nft_full_horizon", False)
+    if not isinstance(full_horizon, bool):
+        raise ValueError("openpi.nft_full_horizon must be a boolean.")
+    if full_horizon and (
+        cfg.actor.model.model_type != "openpi"
+        or cfg.algorithm.loss_type not in ("velocity_distill", "analytic_local_kl")
+        or cfg.algorithm.get("reward_type") != "chunk_level"
+    ):
+        raise ValueError(
+            "OpenPI nft_full_horizon requires M1/M3 with chunk_level validity masks."
+        )
     repeats = cfg.algorithm.get("flow_refresh_updates", 1)
     if isinstance(repeats, bool) or not isinstance(repeats, int) or repeats < 1:
         raise ValueError("algorithm.flow_refresh_updates must be a positive integer.")
     step_unit = cfg.runner.get("step_unit", "rollout")
+    rolling_recovery = cfg.runner.get("rolling_full_checkpoint", False)
+    if not isinstance(rolling_recovery, bool):
+        raise ValueError("runner.rolling_full_checkpoint must be a boolean.")
+    if rolling_recovery and (
+        step_unit != "optimizer_update"
+        or cfg.actor.get("training_backend", "fsdp") != "fsdp"
+    ):
+        raise ValueError("Rolling full checkpoints require FSDP optimizer-update mode.")
+
     if cfg.algorithm.get("flow_reuse_mode", "refresh") != "refresh":
         raise ValueError("Mainline flow reuse supports refresh only, not cached.")
     if cfg.algorithm.get("flow_observation_sampling", "full_pool") != "full_pool":
@@ -1004,9 +1028,18 @@ def validate_flow_refresh_cfg(cfg: DictConfig) -> None:
             if cfg.runner.get("resume_mode") not in {
                 "adaptive_round_boundary",
                 "allocation_probe",
+                "weights_only_round_boundary",
             }:
                 raise ValueError(
-                    "Optimizer-update recipes require a fresh run unless adaptive_round_boundary or allocation_probe resume mode is explicit."
+                    "Optimizer-update recipes require an explicit round-boundary resume mode."
+                )
+            if cfg.runner.get("resume_mode") == "weights_only_round_boundary" and (
+                cfg.actor.model.model_type != "openpi"
+                or cfg.actor.optim.get("lr_scheduler", "constant") != "constant"
+                or cfg.actor.get("training_backend", "fsdp") != "fsdp"
+            ):
+                raise ValueError(
+                    "Weights-only continuation requires OpenPI, FSDP and constant LR."
                 )
             if not cfg.runner.get("rollout_allocation", {}).get("enabled", False):
                 raise ValueError(
@@ -1022,19 +1055,62 @@ def validate_flow_refresh_cfg(cfg: DictConfig) -> None:
                 raise ValueError(f"runner.{key} must be divisible by refresh R.")
         if cfg.runner.get("max_steps", -1) <= 0:
             raise ValueError("Optimizer-update steps require explicit max_steps > 0.")
+    save_steps = cfg.runner.get("save_steps", None)
+    if save_steps is not None:
+        if step_unit != "optimizer_update" or cfg.runner.get(
+            "use_training_pipeline", False
+        ):
+            raise ValueError(
+                "runner.save_steps requires synchronous optimizer-update steps."
+            )
+        if cfg.runner.get("save_interval", -1) > 0:
+            raise ValueError("Use runner.save_steps or save_interval, not both.")
+        if not isinstance(save_steps, list) and not OmegaConf.is_list(save_steps):
+            raise ValueError(
+                "runner.save_steps must be a nonempty list of update steps."
+            )
+        steps = list(save_steps)
+        if not steps or any(
+            type(step) is not int or step <= 0 or step > cfg.runner.max_steps
+            for step in steps
+        ):
+            raise ValueError(
+                "runner.save_steps must contain positive integers up to max_steps."
+            )
+        if steps != sorted(set(steps)) or steps[-1] != cfg.runner.max_steps:
+            raise ValueError(
+                "runner.save_steps must be sorted, unique and include max_steps."
+            )
+        if any(step % repeats for step in steps):
+            raise ValueError("runner.save_steps must be divisible by refresh R.")
     if repeats == 1 and step_unit == "rollout":
         validate_suite_distillation_cfg(cfg)
         return
+    model_type = cfg.actor.model.model_type
+    flow_cfg = (
+        cfg.actor.model.get("openpi", {})
+        if model_type == "openpi"
+        else cfg.actor.model.get("rl_head_config", {})
+    )
+    if (
+        model_type == "openpi"
+        and cfg.actor.get("fsdp_config", {}).get("gradient_checkpointing", False)
+        and not flow_cfg.get("nft_joint_forward", False)
+    ):
+        raise ValueError(
+            "OpenPI distillation with gradient checkpointing requires nft_joint_forward=true; "
+            "the cached prefix path cannot retain its KV cache in checkpointed training."
+        )
     requirements = {
-        "GR00T N1.5": cfg.actor.model.model_type == "gr00t",
+        "GR00T N1.5 or OpenPI": model_type in {"gr00t", "openpi"},
         "analytic_local_kl": cfg.algorithm.loss_type == "analytic_local_kl",
         "update_epoch=1": cfg.algorithm.get("update_epoch", 1) == 1,
         "suite_balanced_sampling=true": cfg.algorithm.get(
             "suite_balanced_sampling", False
         ),
         "routed expert_models": bool(cfg.rollout.get("expert_models")),
-        "flow_ode": cfg.actor.model.rl_head_config.noise_method == "flow_ode",
-        "joint_logprob=true": cfg.actor.model.rl_head_config.joint_logprob,
+        "flow_ode": flow_cfg.get("noise_method") == "flow_ode",
+        "joint_logprob=true": flow_cfg.get("joint_logprob", False),
         "constant LR with explicit warmup steps": (
             cfg.actor.optim.lr_scheduler == "constant"
             and cfg.actor.optim.get("lr_warmup_steps", -1) >= 0

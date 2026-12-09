@@ -47,7 +47,7 @@
     "rlinf.envs.libero.libero_env",
     "rlinf.models.embodiment.gr00t.gr00t_n1d5.gr00t_action_model"
   ],
-  "setup_doc": "requirements/profiles/gr00t-n15-libero-blackwell-cu128/README.md",
+  "setup_doc": "docs/reproduction/libero.md",
   "package_wheels": [
     "https://download.pytorch.org/whl/cu128/torch-2.7.1%2Bcu128-cp311-cp311-manylinux_2_28_x86_64.whl",
     "https://download.pytorch.org/whl/cu128/torchvision-0.22.1%2Bcu128-cp311-cp311-manylinux_2_28_x86_64.whl"

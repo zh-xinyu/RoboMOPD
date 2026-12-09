@@ -1475,10 +1475,6 @@ install_gr00t_model() {
             install_${ENV_NAME}_env
             install_flash_attn
             ;;
-        robocasa|robocasa365)
-            install_${ENV_NAME}_env
-            install_flash_attn
-            ;;
         isaaclab)
             install_isaaclab_env
             # Torch is modified in Isaac Lab, install flash-attn afterwards
@@ -1988,8 +1984,7 @@ install_robocasa365_env() {
 
     uv pip install -e "$robocasa_dir"
     uv pip install --no-deps "lerobot @ git+${GITHUB_PREFIX}https://github.com/huggingface/lerobot.git@0cf864870cf29f4738d3ade893e6fd13fbd7cdb5"
-    # The project setup wrapper supplies a verified commit; keep the general default.
-    uv pip install --no-deps "robosuite @ git+${GITHUB_PREFIX}https://github.com/ARISE-Initiative/robosuite.git@${ROBOCASA365_ROBOSUITE_REV:-master}"
+    uv pip install --no-deps "robosuite @ git+${GITHUB_PREFIX}https://github.com/ARISE-Initiative/robosuite.git@master"
     uv pip install --no-deps mujoco==3.3.1
     uv pip install protobuf==6.33.0
 

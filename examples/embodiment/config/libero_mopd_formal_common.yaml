@@ -9,7 +9,7 @@ runner:
   max_steps: 200
   save_interval: 50
   logger:
-    project_name: LIBERO_MOPD_backup
+    project_name: FORMAL_libero_gr00t
     experiment_name: libero_formal
     wandb_run_name: ${oc.env:OPD_WANDB_RUN_NAME,libero_formal}
     wandb_group: ${oc.env:OPD_WANDB_GROUP,T32_offline50_seed0}
