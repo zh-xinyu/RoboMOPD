@@ -1,0 +1,22 @@
+name: Bug report
+description: Report a problem with RoboMOPD setup, training, or evaluation.
+body:
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the command, the Git revision, and the expected outcome.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened
+      description: Include the relevant error or log excerpt.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment and configuration
+      description: Include the runtime profile, GPU model and memory, and any overrides.

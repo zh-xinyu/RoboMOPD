@@ -622,8 +622,6 @@ def training_signature(cfg: Any) -> dict:
             )
         if model.get("opd_skip_finished_rollout", False):
             signature["libero_protocol"]["skip_finished_rollout"] = True
-    return signature
-
     if env.get("env_type") == "robotwin":
         # Preserve existing RoboCasa reference signatures; bind the new protocol
         # to its native execution, language, cameras and normalization settings.

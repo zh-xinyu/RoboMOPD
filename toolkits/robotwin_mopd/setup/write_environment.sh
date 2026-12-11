@@ -20,7 +20,8 @@ export OPD_ROBOTWIN_PROFILE=pi05-four-task
 if [[ -z "${OPD_ROBOTWIN_SAPIEN_VENDOR:-}" ]]; then
     for opd_sapien_candidate in \
         "$ROBOTWIN_RUNTIME_ROOT/vendor/sapien-3.0.0b1-utf8" \
-        "$ROBOTWIN_RUNTIME_ROOT/vendor/sapien-3.0.0b1" \
+        "$ROBOTWIN_RUNTIME_ROOT/vendor/sapien-3.0.0b1"
+    do
         if [[ -d "$opd_sapien_candidate/sapien" ]]; then
             export OPD_ROBOTWIN_SAPIEN_VENDOR="$(cd "$opd_sapien_candidate" && pwd)"
             break
@@ -48,3 +49,4 @@ export TOKENIZERS_PARALLELISM=false
 export OMP_NUM_THREADS=4
 ENV
 } > "$ROBOTWIN_RUNTIME_ROOT/env.sh"
+bash -n "$ROBOTWIN_RUNTIME_ROOT/env.sh"

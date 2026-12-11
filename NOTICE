@@ -1,0 +1,19 @@
+RoboMOPD is derived from RLinf.
+
+Upstream repository: https://github.com/RLinf/RLinf
+Baseline revision: e7609d4c9e2f33c5ffc10b67c61c8e4b73208b45
+Copyright: The RLinf Authors, as identified in the inherited source headers.
+License: Apache License 2.0. See LICENSE for the full text.
+
+RLinf provides the distributed scheduler, training workers, and interfaces for
+model inference and simulation. RoboMOPD extends the embodied training loop and
+FSDP actor with multi-teacher routing and flow refresh, adds the analytic KL
+objective and task-group allocation, and provides a LIBERO reproduction recipe.
+The original source headers and Git history record upstream attribution.
+
+To list file changes relative to the RLinf baseline, run:
+
+    git diff --name-status e7609d4c9e2f33c5ffc10b67c61c8e4b73208b45 HEAD
+
+The LIBERO runtime adapter includes robosuite-derived code. Its upstream
+license is in toolkits/libero_gr00t/runtime_adapter/LICENSE.robosuite.

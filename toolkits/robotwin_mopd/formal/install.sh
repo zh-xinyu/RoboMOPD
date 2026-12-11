@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Dedicated research handoff profile; does not modify other model installers.
 set -euo pipefail
-if [[ $# -ne 2 || ( "$2" != action-cu124 && "$2" != blackwell-cu128-candidate ) ]]; then
-    echo "Usage: bash install.sh /absolute/new/runtime {action-cu124|blackwell-cu128-candidate}" >&2
+if [[ $# -ne 2 || ( "$2" != action-cu124 && "$2" != cu128 && "$2" != blackwell-cu128-candidate ) ]]; then
+    echo "Usage: bash install.sh /absolute/new/runtime cu128" >&2
     exit 2
 fi
 opd_install_root="$1"
@@ -35,7 +35,7 @@ done
 # No new core dependency override is applied to RLinf or other runtimes.
 cd "$ROBOTWIN_RUNTIME_ROOT"
 uv pip install --python "$VENV_DIR/bin/python" --no-deps -r "$opd_repo/toolkits/robotwin_mopd/formal/runtime-common.lock.txt"
-if [[ "$opd_install_profile" == blackwell-cu128-candidate ]]; then
+if [[ "$opd_install_profile" != action-cu124 ]]; then
     uv pip install --python "$VENV_DIR/bin/python" torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128 --constraint "$opd_repo/toolkits/robotwin_mopd/formal/cu128.constraints.txt"
     uv pip install --python "$VENV_DIR/bin/python" --no-deps torchcodec==0.3.0
 else

@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "rlinf"
 version = "0.3.0"
 authors = [{ name = "RLinf Contributors" }]
-description = "Reinforcement Learning Infrastructure for Embodied and Agentic AI"
+description = "RoboMOPD training framework for flow-based vision-language-action models"
 readme = {file = "README.md", content-type = "text/markdown"}
 requires-python = ">=3.10"
 license = {file = "LICENSE"}
@@ -67,10 +67,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/RLinf/RLinf"
-Repository = "https://github.com/RLinf/RLinf"
-Documentation = "https://rlinf.readthedocs.io/"
-"Bug Report" = "https://github.com/RLinf/RLinf/issues"
+Homepage = "https://zh-xinyu.github.io/robomopd-page/"
+Upstream = "https://github.com/RLinf/RLinf"
 
 [project.optional-dependencies]
 agentic-sglang = [

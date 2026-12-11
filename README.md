@@ -1,26 +1,49 @@
 # RoboMOPD
 
-RoboMOPD consolidates task-specialized flow-based vision-language-action policies
-with multi-teacher on-policy distillation. It allocates trajectories and teacher
-queries across task groups and reuses rollout observations across student updates.
+**Interaction-Efficient Multi-Teacher On-Policy Distillation for Flow-Based Vision-Language-Action Models**
 
-[Project page](https://zh-xinyu.github.io/robomopd-page/)
+[Project page](https://zh-xinyu.github.io/robomopd-page/) · [LIBERO quick start](docs/reproduction/libero.md) · [中文简介](README.zh-CN.md)
 
-Built on [RLinf at `e7609d4c`](https://github.com/RLinf/RLinf/tree/e7609d4c9e2f33c5ffc10b67c61c8e4b73208b45).
+> **Built on [RLinf at `e7609d4c`](https://github.com/RLinf/RLinf/tree/e7609d4c9e2f33c5ffc10b67c61c8e4b73208b45).**
+> RoboMOPD uses RLinf's distributed training and simulation infrastructure to
+> distill task specialists into a shared policy. It adds multi-teacher routing,
+> analytic KL supervision for flow-based policies, rollout and query allocation,
+> and flow refresh across student updates. See [NOTICE](NOTICE) for code
+> provenance.
 
-| Paper experiment | Initialization | Reproduction guide |
-| --- | --- | --- |
-| RoboTwin 2.0 + π0.5 | Joint SFT, 400 updates | [RoboTwin setup, training and evaluation](docs/reproduction/robotwin.md) |
-| LIBERO + GR00T N1.5 | Offline distillation, 50 updates | [LIBERO setup, training and evaluation](docs/reproduction/libero.md) |
+## Quick start
 
-The main experiments cross uniform or adaptive allocation with one or two
-updates per rollout round, using seeds 0 and 1. The adaptive four-update
-configuration supports the supplementary reuse sensitivity analysis.
+The [LIBERO + GR00T N1.5 guide](docs/reproduction/libero.md) covers environment
+setup, the student initialization and four specialist checkpoints, training,
+and independent evaluation. Copy the machine template once to set local
+paths and GPU IDs. Use `--smoke --r 2 --run` to try one real rollout round
+and save a checkpoint. For the full experiment, the default is Uniform R1
+with seed 0. Use `--method adaptive --r 2` to enable both RoboMOPD mechanisms.
 
-Both recipes use the shared training code with separate pinned runtimes. Copy
-the machine templates outside the checkout to set GPU allocation, runtime,
-model, and output paths. W&B is optional. See the [experiment
-provenance](docs/reproduction/provenance.md) for source revisions and validation.
+The launcher saves a complete `resolved_config.yaml` for each run. See the
+[LIBERO experiment provenance](docs/reproduction/provenance.md) for the
+source revisions and evaluation protocol.
 
-Source code is licensed under [Apache 2.0](LICENSE). Checkpoints and simulator
-assets retain their respective upstream terms.
+## Extending RoboMOPD
+
+The [custom LIBERO guide](docs/reproduction/custom-libero.md) shows how to
+train with your own student and teachers, adjust the rollout budget, and
+enable adaptive allocation.
+
+The [rollout allocator](rlinf/utils/rollout_allocation.py) schedules task
+groups, and the [FSDP actor](rlinf/workers/actor/fsdp_actor_worker.py) routes
+teacher supervision and refreshes flow states between updates. The
+[analytic KL loss](rlinf/algorithms/losses.py) is shared across the two model
+families studied in the paper. The repository also includes the RoboTwin 2.0
+and π0.5 adapters for use with your own checkpoints.
+
+See the [contribution guide](CONTRIBUTING.md) for local checks and the
+[RLinf documentation](https://rlinf.readthedocs.io/) for the upstream
+training infrastructure.
+
+## License and acknowledgements
+
+RoboMOPD is released under the [Apache License 2.0](LICENSE). We thank the
+RLinf contributors for the training and simulation infrastructure. Checkpoints,
+simulator assets, and separately licensed components retain their respective
+upstream terms.

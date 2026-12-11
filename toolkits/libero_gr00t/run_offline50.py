@@ -1,6 +1,6 @@
 # Copyright 2026 The RLinf Authors.
 # SPDX-License-Identifier: Apache-2.0
-"""Run the 80-round LIBERO paper experiments, then automatically evaluate/export."""
+"""Plan or run LIBERO's paper recipes and one-round training smoke test."""
 
 from __future__ import annotations
 
@@ -14,22 +14,22 @@ import subprocess
 from pathlib import Path
 
 from toolkits.libero_gr00t.collect_results import record_evaluation
-from toolkits.libero_gr00t.offline50_recipe import (
-    ADAPTIVE_INTERVAL,
-    ADAPTIVE_REUSE,
-    UNIFORM_REUSE,
-    CURVE_EPISODES,
-    CURVE_ROUNDS,
-    RHO_VALUES,
-    ROUNDS,
-    config_name,
-    rho_tag,
-)
 from toolkits.libero_gr00t.machine import (
     REPO,
     check_csv_directory,
     machine_config,
     prepare_adaptive_reference,
+)
+from toolkits.libero_gr00t.offline50_recipe import (
+    ADAPTIVE_INTERVAL,
+    ADAPTIVE_REUSE,
+    CURVE_EPISODES,
+    CURVE_ROUNDS,
+    RHO_VALUES,
+    ROUNDS,
+    UNIFORM_REUSE,
+    config_name,
+    rho_tag,
 )
 
 
@@ -45,7 +45,8 @@ def effective_settings(args: argparse.Namespace) -> dict:
     settings = machine_config(args.machine)
     if getattr(args, "student", None) is not None:
         settings["student"] = str(args.student.absolute())
-    settings["results"] = str(Path(settings["results"]) / "offline50_80r")
+    campaign = "offline50_smoke" if getattr(args, "smoke", False) else "offline50_80r"
+    settings["results"] = str(Path(settings["results"]) / campaign)
     evaluation_campaign = "offline50_80r_r4" if args.r == 4 else "offline50_80r"
     settings["csv_dir"] = str(Path(settings["csv_dir"]) / evaluation_campaign)
     return settings
@@ -93,7 +94,8 @@ def label(args: argparse.Namespace) -> str:
         method += f"-Rho{rho_tag(args.rho)}"
     if args.interval is not None:
         method += f"-I{args.interval}"
-    return f"Offline50_80r_{method}-R{args.r}_seed{args.seed}"
+    prefix = "Offline50_Smoke" if args.smoke else "Offline50_80r"
+    return f"{prefix}_{method}-R{args.r}_seed{args.seed}"
 
 
 def training_spec(args: argparse.Namespace, settings: dict) -> tuple[list[str], dict]:
@@ -101,6 +103,8 @@ def training_spec(args: argparse.Namespace, settings: dict) -> tuple[list[str], 
     run = args.output or Path(settings["results"]) / (
         label(args) if args.run else label(args) + "_plan"
     )
+    rounds = 1 if args.smoke else ROUNDS
+    save_rounds = 1 if args.smoke else 10
     command = [
         settings["python"],
         "-m",
@@ -108,7 +112,7 @@ def training_spec(args: argparse.Namespace, settings: dict) -> tuple[list[str], 
         "--config-name",
         config_name(args.method, args.r, args.interval, rho=getattr(args, "rho", None)),
         "--run-purpose",
-        "formal",
+        "pilot" if args.smoke else "formal",
         "--execution-protocol",
         "official-mixed",
         "--python",
@@ -126,9 +130,9 @@ def training_spec(args: argparse.Namespace, settings: dict) -> tuple[list[str], 
         "--seed",
         str(args.seed),
         "--updates",
-        str(ROUNDS * args.r),
+        str(rounds * args.r),
         "--save-every-updates",
-        str(10 * args.r),
+        str(save_rounds * args.r),
         "--rollout-steps",
         "480",
         "--native-microbatch-size",
@@ -144,6 +148,8 @@ def training_spec(args: argparse.Namespace, settings: dict) -> tuple[list[str], 
         "--output",
         str(run.absolute()),
     ]
+    if args.smoke:
+        command += ["--trajectories-per-round", "16", "--global-batch-size", "128"]
     if args.run:
         command.append("--run")
     env = dict(os.environ)
@@ -152,7 +158,11 @@ def training_spec(args: argparse.Namespace, settings: dict) -> tuple[list[str], 
     env.pop("OPD_WANDB_RUN_ID", None)
     env.update(
         WANDB_MODE=settings["wandb_mode"],
-        OPD_WANDB_GROUP=f"offline50_80r_gapquery_seed{args.seed}",
+        OPD_WANDB_GROUP=(
+            "offline50_smoke"
+            if args.smoke
+            else f"offline50_80r_gapquery_seed{args.seed}"
+        ),
         OPD_WANDB_RUN_NAME=label(args),
     )
     if getattr(args, "bound_teacher_reference", None) is not None:
@@ -386,7 +396,13 @@ def main(argv: list[str] | None = None) -> None:
         help="Offline50 HF directory; overrides the path in memory, leaving the machine JSON unchanged",
     )
     parser.add_argument("--method", choices=("uniform", "adaptive"), default="uniform")
-    parser.add_argument("--r", type=int, choices=ADAPTIVE_REUSE, required=True)
+    parser.add_argument(
+        "--r",
+        type=int,
+        choices=ADAPTIVE_REUSE,
+        default=1,
+        help="Updates per rollout (default: 1)",
+    )
     parser.add_argument("--seed", type=int, choices=(0, 1), default=0)
     parser.add_argument(
         "--rho",
@@ -413,6 +429,11 @@ def main(argv: list[str] | None = None) -> None:
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--train-only", action="store_true")
+    mode.add_argument(
+        "--smoke",
+        action="store_true",
+        help="Save a checkpoint after one uniform rollout round (T16, B128)",
+    )
     mode.add_argument("--evaluate-all", action="store_true")
     mode.add_argument(
         "--verify-only",
@@ -422,7 +443,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--run",
         action="store_true",
-        help="Train80 rounds, then automatically evaluate; default is plan-only",
+        help="Execute the selected run; omitting this flag writes a plan",
     )
     args = parser.parse_args(argv)
     args.interval = None
@@ -430,13 +451,15 @@ def main(argv: list[str] | None = None) -> None:
         args.rho is not None or args.r not in UNIFORM_REUSE
     ):
         parser.error("Uniform uses R1 or R2 and omits --rho")
+    if args.smoke and args.method != "uniform":
+        parser.error("--smoke uses uniform allocation for one rollout round")
     if args.method == "adaptive":
         args.rho = 1.0
         args.interval = ADAPTIVE_INTERVAL
     if args.episodes_per_task is not None and args.eval_round is None:
         parser.error("--episodes-per-task requires --eval-round")
     if args.eval_round is not None and (
-        args.train_only or args.evaluate_all or not args.run
+        args.train_only or args.smoke or args.evaluate_all or not args.run
     ):
         parser.error(
             "--eval-round requires --run and cannot combine with training/queue modes"
@@ -450,7 +473,7 @@ def main(argv: list[str] | None = None) -> None:
     print(f"Verified Offline-Distilled-50: {identity}", flush=True)
     if args.verify_only:
         return
-    if args.run:
+    if args.run and not args.smoke:
         # The configured parent must already be mounted/prepared. No fallback.
         check_csv_directory(Path(settings["csv_dir"]).parent)
         Path(settings["csv_dir"]).mkdir(exist_ok=True)
@@ -469,6 +492,16 @@ def main(argv: list[str] | None = None) -> None:
     print(shlex.join(command), flush=True)
     subprocess.run(command, cwd=REPO, env=env, check=True)
     run = Path(command[command.index("--output") + 1])
+    if args.smoke:
+        if args.run:
+            checkpoint = (
+                run / "libero_production_smoke/checkpoints" / f"global_step_{args.r}"
+            )
+            for file in ("runner_state.json", "actor/model_state_dict/full_weights.pt"):
+                if not (checkpoint / file).is_file():
+                    raise FileNotFoundError(checkpoint / file)
+            print(f"Smoke checkpoint: {checkpoint}", flush=True)
+        return
     write_json(
         run / "offline50_experiment.json",
         contract(args, identity, run / "resolved_config.yaml"),

@@ -1,0 +1,14 @@
+name: Feature request
+description: Suggest a change to the RoboMOPD framework or reproduction guides.
+body:
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use case
+      description: Describe what you want to do and where the current code falls short.
+    validations:
+      required: true
+  - type: textarea
+    id: proposed_change
+    attributes:
+      label: Proposed change

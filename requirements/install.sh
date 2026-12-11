@@ -79,7 +79,7 @@ USE_MIRRORS=0
 GITHUB_PREFIX=""
 NO_ROOT=0
 NO_INSTALL_RLINF_CMD="--no-install-project"
-SUPPORTED_TARGETS=("embodied" "agentic" "docs")
+SUPPORTED_TARGETS=("embodied" "agentic")
 SUPPORTED_MODELS=("openvla" "openvla-oft" "openpi" "gr00t" "gr00t_n1d6" "gr00t_n1d7" "dexbotic" "starvla" "lingbotvla" "dreamzero" "qwen3_vl" "abot_m0")
 SUPPORTED_ENVS=("behavior" "maniskill_libero" "libero" "metaworld" "calvin" "isaaclab" "robocasa" "robocasa365" "franka" "franka-dexhand" "franka-franky" "frankasim" "robotwin" "habitat" "opensora" "wan" "genesis" "xsquare_turtle2" "liberopro" "liberoplus" "roboverse" "embodichain" "d4rl" "dosw1" "gim_arm" "dummy" "polaris")
 
@@ -92,7 +92,6 @@ Usage: bash install.sh <target> [options]
 Targets:
     embodied               Install embodied model and envs (default).
     agentic                Install agentic stack (Megatron etc.).
-    docs                   Install documentation requirements.
 
 Options (for target=embodied):
     --model <name>         Embodied model to install: ${SUPPORTED_MODELS[*]}.
@@ -550,7 +549,7 @@ install_ascend_extras() {
     # Ascend NPU support comes from torch-npu, a side-car package that
     # registers an NPU backend on torch import. The package version must
     # match the installed torch (torch-npu 2.X.Y → torch 2.X.Y). Skip if
-    # torch isn't present (e.g. docs target), so this hook is safe to run
+    # torch isn't present, so this hook is safe to run
     # for every ascend target.
     local torch_ver
     torch_ver=$(python - <<'EOF' 2>/dev/null || true
@@ -2290,16 +2289,6 @@ install_agentic() {
     uv pip uninstall pynvml || true
 }
 
-#=======================DOCUMENTATION INSTALLER=======================
-
-install_docs() {
-    uv sync --extra agentic-vllm --active $NO_INSTALL_RLINF_CMD
-    uv sync --extra agentic-sglang --inexact --active $NO_INSTALL_RLINF_CMD
-    uv sync --extra embodied --active --inexact $NO_INSTALL_RLINF_CMD
-    uv pip install -r $SCRIPT_DIR/docs/requirements.txt
-    uv pip uninstall pynvml || true
-}
-
 main() {
     parse_args "$@"
     validate_python_version
@@ -2373,10 +2362,6 @@ main() {
         agentic)
             create_and_sync_venv
             install_agentic
-            ;;
-        docs)
-            create_and_sync_venv
-            install_docs
             ;;
         *)
 			echo "Unknown target: $TARGET" >&2
