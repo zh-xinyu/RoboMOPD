@@ -68,6 +68,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://zh-xinyu.github.io/robomopd-page/"
+Paper = "https://arxiv.org/abs/2612.09185"
 Upstream = "https://github.com/RLinf/RLinf"
 
 [project.optional-dependencies]

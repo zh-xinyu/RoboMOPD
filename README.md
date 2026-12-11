@@ -2,7 +2,7 @@
 
 **Interaction-Efficient Multi-Teacher On-Policy Distillation for Flow-Based Vision-Language-Action Models**
 
-[Project page](https://zh-xinyu.github.io/robomopd-page/) · [LIBERO quick start](docs/reproduction/libero.md) · [中文简介](README.zh-CN.md)
+[Paper](https://arxiv.org/abs/2612.09185) · [Project page](https://zh-xinyu.github.io/robomopd-page/) · [LIBERO quick start](docs/reproduction/libero.md) · [中文简介](README.zh-CN.md)
 
 > **Built on [RLinf at `e7609d4c`](https://github.com/RLinf/RLinf/tree/e7609d4c9e2f33c5ffc10b67c61c8e4b73208b45).**
 > RoboMOPD uses RLinf's distributed training and simulation infrastructure to
@@ -40,6 +40,20 @@ and π0.5 adapters for use with your own checkpoints.
 See the [contribution guide](CONTRIBUTING.md) for local checks and the
 [RLinf documentation](https://rlinf.readthedocs.io/) for the upstream
 training infrastructure.
+
+## Citation
+
+```bibtex
+@misc{zhou2026robomopd,
+  title = {{RoboMOPD}: Interaction-Efficient Multi-Teacher On-Policy Distillation for Flow-Based Vision-Language-Action Models},
+  author = {Zhou, Xinyu and Peng, Jie and Li, Yifan and Yan, Bo and Wang, Song and Kong, Yu and Tan, Xiaobo and Chen, Tianlong},
+  year = {2026},
+  eprint = {2612.09185},
+  archivePrefix = {arXiv},
+  primaryClass = {cs.RO},
+  url = {https://arxiv.org/abs/2612.09185}
+}
+```
 
 ## License and acknowledgements
 

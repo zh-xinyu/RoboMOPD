@@ -3,7 +3,7 @@
 RoboMOPD 用多教师在线策略蒸馏，将面向不同机器人任务训练的 flow-based VLA
 专家融合到一个策略中。它按任务组分配 rollout 和蒸馏查询，并复用同一轮获得的环境观测。
 
-[English README](README.md) · [项目主页](https://zh-xinyu.github.io/robomopd-page/)
+[English README](README.md) · [论文](https://arxiv.org/abs/2612.09185) · [项目主页](https://zh-xinyu.github.io/robomopd-page/)
 
 ## 快速上手
 
