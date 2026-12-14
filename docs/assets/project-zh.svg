@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="91" height="26" viewBox="0 0 91 26">
+  <rect x=".5" y=".5" width="90" height="25" rx="7" fill="#F4F7FB" stroke="#DCE4EE"/>
+  <g transform="translate(5 4) scale(.75)">
+    <rect width="24" height="24" rx="6" fill="#DFEBFA"/>
+    <g fill="none" stroke="#2D578D" stroke-width="1.6">
+      <circle cx="12" cy="12" r="6.5"/>
+      <ellipse cx="12" cy="12" rx="2.8" ry="6.5"/>
+      <path d="M5.5 12h13"/>
+    </g>
+  </g>
+  <text x="29" y="17.2" fill="#23364F" font-family="system-ui, sans-serif" font-size="12" font-weight="600">项目主页</text>
+</svg>
